@@ -34,7 +34,7 @@ docker build -t agent-buyer-protection . && docker run -p 8000:8000 -e API_KEYS=
 
 Every API call needs `Authorization: Bearer <key>` once any key exists; a server on a public address refuses to start without one. Calls are rate-limited per key (60/min, `--rate`) and metered: `agent-buyer-protection-web usage` prints calls per key for billing.
 
-Endpoints: `POST /api/demo`, `POST /api/check`, `POST /api/mandate-add`, `POST /api/order-check`, `POST /api/claim-open`, `POST /api/claim-advance`, `POST /api/refund`, `POST /api/cases`, `POST /api/mandates`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
+Endpoints: `POST /api/demo`, `POST /api/check`, `POST /api/mandate-add`, `POST /api/order-check`, `POST /api/claim-open`, `POST /api/claim-advance`, `POST /api/refund`, `POST /api/dispute-evidence`, `POST /api/cases`, `POST /api/mandates`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
 Files are sent as `{"name": ..., "content": ...}`, folders as `{"files": [...]}` or a base64 zip.
 
 ## Deploy and sell
