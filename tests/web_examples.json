@@ -66,5 +66,15 @@
  {
   "op": "demo",
   "payload": {}
+ },
+ {
+  "op": "dispute-evidence",
+  "payload": {
+   "order_id": "o1",
+   "tracking": "",
+   "carrier": "",
+   "shipped_on": "",
+   "preview": true
+  }
  }
 ]

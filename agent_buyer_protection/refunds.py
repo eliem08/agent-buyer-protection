@@ -24,7 +24,7 @@ class RefundError(ValueError):
     pass
 
 
-def _post(url: str, key: str, form: dict, idempotency_key: str) -> dict:
+def _post(url: str, key: str, form: dict, idempotency_key: str, what: str = "the refund") -> dict:
     auth = base64.b64encode(f"{key}:".encode()).decode()
     req = urllib.request.Request(
         url,
@@ -40,9 +40,9 @@ def _post(url: str, key: str, form: dict, idempotency_key: str) -> dict:
                 msg = json.loads(e.read()).get("error", {}).get("message", "")
             except ValueError:
                 msg = ""
-        raise RefundError(f"Stripe refused the refund ({e.code}): {msg or 'no detail'}") from None
+        raise RefundError(f"Stripe refused {what} ({e.code}): {msg or 'no detail'}") from None
     except (urllib.error.URLError, OSError) as e:
-        raise RefundError(f"could not reach Stripe: {e}; it is safe to run the same refund again") from None
+        raise RefundError(f"could not reach Stripe: {e}; it is safe to run the same command again") from None
 
 
 def stripe_refund(case, payment: str, reason: str = "requested_by_customer", key: str | None = None, post=None) -> dict:

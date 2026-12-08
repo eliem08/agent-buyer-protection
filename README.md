@@ -106,6 +106,30 @@ agent-buyer-protection demo
 REFUNDS_STRIPE_KEY=sk_live_... agent-buyer-protection refund CASE-0001 --payment-intent pi_3Ab...
 ```
 
+## Answer a card dispute
+
+When a buyer disputes an order their AI agent placed, and the order matched what they asked for, send Stripe
+the record:
+
+```bash
+agent-buyer-protection dispute-evidence A1 --preview                     # read it first; calls nothing
+agent-buyer-protection dispute-evidence A1 --dispute dp_... --tracking 1Z999 --carrier UPS --shipped-on 2026-12-01
+agent-buyer-protection dispute-evidence A1 --dispute dp_... --submit     # send it for a decision
+```
+
+- **What goes in:**
+  - the buyer's mandate, quoted, and every limit it set;
+  - the order;
+  - the time `order-check` found they matched, before payment;
+  - shipping proof, if you give it.
+- **Draft first:** without `--submit`, the evidence is saved on the dispute to review in the Stripe dashboard.
+  Stripe accepts one submission per dispute.
+- **No fighting a fair dispute:** an order that broke its mandate is refused, with the rule it broke. Refund it
+  with `refund` instead.
+- It uses the same `REFUNDS_STRIPE_KEY` as `refund`. A retry after a timeout sends the same request, not a
+  second one.
+- **Not yet tested live:** tested with a stand-in for Stripe, not a real dispute.
+
 ## Roadmap
 
 - Signed mandates (AP2 / verifiable intent) checked at merchant checkout

@@ -8,12 +8,12 @@ import itertools
 import json
 import os
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, timezone
 
 from .core import FLOW, Case, ClaimDesk, Mandate, Order, Violation, check, decide
 from .refunds import REASONS, stripe_refund
 
-OPS = ("mandate-add", "order-check", "claim-open", "claim-advance", "refund", "cases", "mandates")
+OPS = ("mandate-add", "order-check", "claim-open", "claim-advance", "refund", "cases", "mandates", "dispute-evidence")
 EVENTS = sorted({e for nxt in FLOW.values() for e in nxt})
 
 
@@ -58,6 +58,7 @@ class State:
         for k, m in doc.get("mandates", {}).items():
             self.mandates[k] = Mandate(**{**m, "deliver_by": _day(m.get("deliver_by"))})
         self.orders = {}  # order_id -> (mandate_id, Order)
+        self.checked = dict(doc.get("checked", {}))  # order_id -> when order-check ran (UTC)
         for k, rec in doc.get("orders", {}).items():
             self.orders[k] = (rec["mandate"], Order(**{**rec["order"], "eta": _day(rec["order"].get("eta"))}))
         self.desk = ClaimDesk(float(doc.get("fund_limit", 500.0)))
@@ -79,6 +80,7 @@ class State:
         doc = {
             "mandates": {k: {**asdict(m), "deliver_by": _iso(m.deliver_by)} for k, m in self.mandates.items()},
             "orders": {k: {"mandate": mid, "order": order(o)} for k, (mid, o) in self.orders.items()},
+            "checked": self.checked,
             "cases": {
                 k: {
                     "order": order(c.order),
@@ -135,6 +137,14 @@ def add_ops(sub):
     p.add_argument("case_id")
     p.add_argument("--payment-intent", required=True, help="the original Stripe payment: pi_... or ch_...")
     p.add_argument("--reason", choices=REASONS, default="requested_by_customer")
+    p = sub.add_parser("dispute-evidence", help="answer a buyer's card dispute with the mandate and the check")
+    p.add_argument("order_id")
+    p.add_argument("--dispute", help="the Stripe dispute: dp_...")
+    p.add_argument("--tracking", default="")
+    p.add_argument("--carrier", default="")
+    p.add_argument("--shipped-on", default="", help="YYYY-MM-DD")
+    p.add_argument("--preview", action="store_true", help="print the evidence; call nothing")
+    p.add_argument("--submit", action="store_true", help="send it for a decision (once per dispute)")
     sub.add_parser("cases", help="every case, its path, state and refund")
     sub.add_parser("mandates", help="every mandate on file")
     for name in OPS:
@@ -178,6 +188,7 @@ def _run(st: State, a) -> int:
         violations = check(st.mandates[a.mandate_id], o)
         verdict = decide(violations)
         st.orders[a.order_id] = (a.mandate_id, o)
+        st.checked[a.order_id] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         print(verdict.upper())
         for v in violations:
             print(f"  [{v.severity}] {v.rule}: {v.detail}")
@@ -214,6 +225,24 @@ def _run(st: State, a) -> int:
             f"case is {case.state}"
         )
         return 0 if res.get("status") in ("succeeded", "pending") else 1
+    elif c == "dispute-evidence":
+        from .evidence import build, send
+
+        if a.order_id not in st.orders:
+            raise DeskError(f"no checked order {a.order_id!r}; only orders run through order-check have a record")
+        mid, o = st.orders[a.order_id]
+        when = st.checked.get(a.order_id, "the time of the check (not recorded)")
+        form = build(mid, st.mandates[mid], o, when, a.tracking.strip(), a.carrier.strip(), a.shipped_on.strip())
+        if a.preview:
+            for k, v in form.items():
+                print(f"{k}:\n  {v}" if "\n" in v else f"{k}: {v}")
+            return 0
+        if not a.dispute:
+            raise DeskError("--dispute dp_... is required (or use --preview)")
+        res = send(a.dispute, form, a.submit)
+        st.checked.setdefault(a.order_id, when)
+        what = "submitted for a decision" if a.submit else "saved as a draft: review it in Stripe, then add --submit"
+        print(f"{a.dispute}: evidence for {a.order_id} {what} (dispute status {res.get('status')})")
     elif c == "cases":
         for case in st.desk.cases.values():
             print(f"{case.case_id}  {case.state:<19}{case.path:<17}${case.refund:>9,.2f}  {case.order.title}")
